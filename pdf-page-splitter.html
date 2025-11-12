@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF 페이지 분할 앱</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+</head>
+<body class="bg-gray-100 min-h-screen py-8">
+    <div class="container mx-auto px-4 max-w-6xl">
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">PDF 페이지 분할 도구</h1>
+            <p class="text-gray-600 mb-6">PDF 파일을 업로드하고 원하는 페이지를 선택하여 새 PDF로 저장하세요.</p>
+
+            <!-- File Upload -->
+            <div class="mb-6">
+                <label class="block mb-2 text-sm font-medium text-gray-700">PDF 파일 선택</label>
+                <input type="file" id="pdfInput" accept=".pdf"
+                    class="block w-full text-sm text-gray-900 border border-gray-300 rounded-lg cursor-pointer bg-gray-50 focus:outline-none focus:border-blue-500 p-2">
+            </div>
+
+            <!-- Controls -->
+            <div id="controls" class="hidden mb-6 flex gap-4 flex-wrap">
+                <button id="selectAll" class="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition">
+                    모두 선택
+                </button>
+                <button id="deselectAll" class="px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition">
+                    선택 해제
+                </button>
+                <button id="downloadBtn" class="px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition">
+                    선택한 페이지 다운로드
+                </button>
+                <span id="selectedCount" class="px-4 py-2 bg-gray-200 rounded-lg text-gray-700 font-medium">
+                    선택된 페이지: 0
+                </span>
+            </div>
+
+            <!-- Loading -->
+            <div id="loading" class="hidden text-center py-8">
+                <div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500"></div>
+                <p class="mt-4 text-gray-600">처리 중...</p>
+            </div>
+        </div>
+
+        <!-- PDF Pages Grid -->
+        <div id="pagesContainer" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        </div>
+    </div>
+
+    <script>
+        // PDF.js worker setup
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        let pdfDoc = null;
+        let pdfBytes = null;
+        const selectedPages = new Set();
+
+        const pdfInput = document.getElementById('pdfInput');
+        const pagesContainer = document.getElementById('pagesContainer');
+        const controls = document.getElementById('controls');
+        const loading = document.getElementById('loading');
+        const selectAllBtn = document.getElementById('selectAll');
+        const deselectAllBtn = document.getElementById('deselectAll');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const selectedCount = document.getElementById('selectedCount');
+
+        // Handle file upload
+        pdfInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            loading.classList.remove('hidden');
+            pagesContainer.innerHTML = '';
+            controls.classList.add('hidden');
+            selectedPages.clear();
+
+            try {
+                // Read file as array buffer
+                const arrayBuffer = await file.arrayBuffer();
+                pdfBytes = new Uint8Array(arrayBuffer);
+
+                // Load PDF with pdf.js for rendering
+                const loadingTask = pdfjsLib.getDocument(pdfBytes);
+                pdfDoc = await loadingTask.promise;
+
+                // Render all pages
+                await renderAllPages();
+
+                controls.classList.remove('hidden');
+                loading.classList.add('hidden');
+            } catch (error) {
+                console.error('Error loading PDF:', error);
+                alert('PDF 파일을 로드하는 중 오류가 발생했습니다.');
+                loading.classList.add('hidden');
+            }
+        });
+
+        // Render all pages as thumbnails
+        async function renderAllPages() {
+            const numPages = pdfDoc.numPages;
+
+            for (let i = 1; i <= numPages; i++) {
+                const page = await pdfDoc.getPage(i);
+                const viewport = page.getViewport({ scale: 0.5 });
+
+                // Create canvas
+                const canvas = document.createElement('canvas');
+                const context = canvas.getContext('2d');
+                canvas.height = viewport.height;
+                canvas.width = viewport.width;
+
+                // Render page
+                await page.render({
+                    canvasContext: context,
+                    viewport: viewport
+                }).promise;
+
+                // Create page container
+                const pageDiv = document.createElement('div');
+                pageDiv.className = 'bg-white rounded-lg shadow-md overflow-hidden cursor-pointer transition hover:shadow-xl';
+                pageDiv.innerHTML = `
+                    <div class="relative">
+                        <canvas class="w-full h-auto"></canvas>
+                        <div class="absolute top-2 right-2">
+                            <input type="checkbox" class="page-checkbox w-6 h-6 cursor-pointer" data-page="${i}">
+                        </div>
+                        <div class="absolute bottom-0 left-0 right-0 bg-black bg-opacity-50 text-white text-center py-2">
+                            페이지 ${i}
+                        </div>
+                    </div>
+                `;
+
+                // Replace placeholder canvas with rendered canvas
+                pageDiv.querySelector('canvas').replaceWith(canvas);
+
+                // Add click event
+                const checkbox = pageDiv.querySelector('.page-checkbox');
+                pageDiv.addEventListener('click', (e) => {
+                    if (e.target !== checkbox) {
+                        checkbox.checked = !checkbox.checked;
+                        handlePageSelection(i, checkbox.checked);
+                    }
+                });
+
+                checkbox.addEventListener('change', (e) => {
+                    handlePageSelection(i, e.target.checked);
+                });
+
+                pagesContainer.appendChild(pageDiv);
+            }
+        }
+
+        // Handle page selection
+        function handlePageSelection(pageNum, isSelected) {
+            if (isSelected) {
+                selectedPages.add(pageNum);
+            } else {
+                selectedPages.delete(pageNum);
+            }
+            updateSelectedCount();
+        }
+
+        // Update selected count
+        function updateSelectedCount() {
+            selectedCount.textContent = `선택된 페이지: ${selectedPages.size}`;
+        }
+
+        // Select all pages
+        selectAllBtn.addEventListener('click', () => {
+            const checkboxes = document.querySelectorAll('.page-checkbox');
+            checkboxes.forEach(checkbox => {
+                checkbox.checked = true;
+                const pageNum = parseInt(checkbox.dataset.page);
+                selectedPages.add(pageNum);
+            });
+            updateSelectedCount();
+        });
+
+        // Deselect all pages
+        deselectAllBtn.addEventListener('click', () => {
+            const checkboxes = document.querySelectorAll('.page-checkbox');
+            checkboxes.forEach(checkbox => {
+                checkbox.checked = false;
+            });
+            selectedPages.clear();
+            updateSelectedCount();
+        });
+
+        // Download selected pages
+        downloadBtn.addEventListener('click', async () => {
+            if (selectedPages.size === 0) {
+                alert('최소 1개 이상의 페이지를 선택해주세요.');
+                return;
+            }
+
+            loading.classList.remove('hidden');
+
+            try {
+                // Load PDF with pdf-lib
+                const pdfLibDoc = await PDFLib.PDFDocument.load(pdfBytes);
+
+                // Create new PDF
+                const newPdf = await PDFLib.PDFDocument.create();
+
+                // Copy selected pages (sorted)
+                const sortedPages = Array.from(selectedPages).sort((a, b) => a - b);
+
+                for (const pageNum of sortedPages) {
+                    const [copiedPage] = await newPdf.copyPages(pdfLibDoc, [pageNum - 1]);
+                    newPdf.addPage(copiedPage);
+                }
+
+                // Save PDF
+                const pdfBytesOutput = await newPdf.save();
+
+                // Download
+                const blob = new Blob([pdfBytesOutput], { type: 'application/pdf' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `selected_pages_${Date.now()}.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                loading.classList.add('hidden');
+                alert(`${selectedPages.size}개의 페이지가 다운로드되었습니다.`);
+            } catch (error) {
+                console.error('Error creating PDF:', error);
+                alert('PDF 생성 중 오류가 발생했습니다.');
+                loading.classList.add('hidden');
+            }
+        });
+    </script>
+</body>
+</html>
