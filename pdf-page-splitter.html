@@ -6,7 +6,7 @@
     <title>PDF 페이지 분할 앱</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://unpkg.com/pdf-lib"></script>
 </head>
 <body class="bg-gray-100 min-h-screen py-8">
     <div class="container mx-auto px-4 max-w-6xl">
@@ -53,6 +53,15 @@
         // PDF.js worker setup
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
+        // Check if libraries are loaded
+        if (typeof PDFLib === 'undefined') {
+            console.error('pdf-lib library failed to load');
+            alert('PDF 라이브러리 로딩 실패. 페이지를 새로고침해주세요.');
+        }
+
+        // Destructure PDFDocument from PDFLib
+        const { PDFDocument } = PDFLib;
+
         let pdfDoc = null;
         let pdfBytes = null;
         const selectedPages = new Set();
@@ -92,7 +101,7 @@
                 loading.classList.add('hidden');
             } catch (error) {
                 console.error('Error loading PDF:', error);
-                alert('PDF 파일을 로드하는 중 오류가 발생했습니다.');
+                alert('PDF 파일을 로드하는 중 오류가 발생했습니다.\n오류 내용: ' + error.message);
                 loading.classList.add('hidden');
             }
         });
@@ -199,10 +208,10 @@
 
             try {
                 // Load PDF with pdf-lib
-                const pdfLibDoc = await PDFLib.PDFDocument.load(pdfBytes);
+                const pdfLibDoc = await PDFDocument.load(pdfBytes);
 
                 // Create new PDF
-                const newPdf = await PDFLib.PDFDocument.create();
+                const newPdf = await PDFDocument.create();
 
                 // Copy selected pages (sorted)
                 const sortedPages = Array.from(selectedPages).sort((a, b) => a - b);
@@ -230,7 +239,7 @@
                 alert(`${selectedPages.size}개의 페이지가 다운로드되었습니다.`);
             } catch (error) {
                 console.error('Error creating PDF:', error);
-                alert('PDF 생성 중 오류가 발생했습니다.');
+                alert('PDF 생성 중 오류가 발생했습니다.\n오류 내용: ' + error.message);
                 loading.classList.add('hidden');
             }
         });
